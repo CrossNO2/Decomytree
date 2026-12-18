@@ -15,7 +15,7 @@ On Windows PowerShell, use `Copy-Item .env.example .env.local` instead of `cp`.
 ## Supabase setup
 
 1. Create a Supabase project.
-2. Apply the migrations in order, including `supabase/migrations/20241218000001_secure_wish_access.sql`, using the Supabase SQL editor or CLI. Review the security migration before applying it; this app does not run migrations automatically.
+2. Apply the migrations in order, including `supabase/migrations/20241218000001_secure_wish_access.sql` and `supabase/migrations/20241218000002_fix_ornament_type_compatibility.sql`, using the Supabase SQL editor or CLI. Review the security migrations before applying them; this app does not run migrations automatically.
 3. Copy the project URL and **public anon key** from Project Settings → API into `.env.local`:
 
    ```env
