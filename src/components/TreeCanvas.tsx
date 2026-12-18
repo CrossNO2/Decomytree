@@ -1,9 +1,9 @@
 import { memo, useMemo } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { OrnamentIcon } from '@/components/OrnamentIcon';
-import type { OrnamentType, Wish } from '@/types/tree';
+import type { OrnamentType, WishMetadata } from '@/types/tree';
 
-interface TreeCanvasProps { wishes: Wish[]; onWishClick: (wish: Wish) => void; }
+interface TreeCanvasProps { wishes: WishMetadata[]; onWishClick: (wish: WishMetadata) => void; }
 interface OrnamentPosition { x: number; y: number; scale: number; rotate: number; }
 
 const fallbackPositions: OrnamentPosition[] = [
@@ -48,7 +48,7 @@ export const TreeCanvas = memo(({ wishes, onWishClick }: TreeCanvasProps): JSX.E
           const x = Number.isFinite(wish.positionX) ? wish.positionX * 100 : fallback.x;
           const y = Number.isFinite(wish.positionY) ? wish.positionY * 100 : fallback.y;
           const color = ornamentColors[wish.ornament];
-          return <motion.button key={wish.id} type="button" className="group absolute flex h-16 w-16 -translate-x-1/2 -translate-y-1/2 items-start justify-center rounded-full p-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-gold focus-visible:ring-offset-2 focus-visible:ring-offset-pine sm:h-[4.5rem] sm:w-[4.5rem]" style={{ left: `${x}%`, top: `${y}%`, color, transform: `translate(-50%, -50%) rotate(${fallback.rotate}deg) scale(${fallback.scale})` }} whileHover={reduceMotion ? undefined : { scale: fallback.scale * 1.16, rotate: 0, zIndex: 2 }} whileTap={reduceMotion ? undefined : { scale: fallback.scale * .94 }} onClick={() => onWishClick(wish)} aria-label={`Đọc lời chúc: ${wish.message}`}>
+          return <motion.button key={wish.id} type="button" className="group absolute flex h-16 w-16 -translate-x-1/2 -translate-y-1/2 items-start justify-center rounded-full p-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-gold focus-visible:ring-offset-2 focus-visible:ring-offset-pine sm:h-[4.5rem] sm:w-[4.5rem]" style={{ left: `${x}%`, top: `${y}%`, color, transform: `translate(-50%, -50%) rotate(${fallback.rotate}deg) scale(${fallback.scale})` }} whileHover={reduceMotion ? undefined : { scale: fallback.scale * 1.16, rotate: 0, zIndex: 2 }} whileTap={reduceMotion ? undefined : { scale: fallback.scale * .94 }} onClick={() => onWishClick(wish)} aria-label="Mở lời chúc riêng tư">
             <span className="absolute left-1/2 top-0 h-3 w-px -translate-x-1/2 -translate-y-full bg-[#E8D9B2]/80" /><span className="absolute left-1/2 top-[-.2rem] h-2 w-2 -translate-x-1/2 rounded-full border border-[#E8D9B2] bg-[#F4D57E]" />
             <motion.span className="relative mt-2 flex h-11 w-11 items-center justify-center rounded-full border-2 border-[#FFF3C4]/90 bg-pine/55 shadow-[0_5px_15px_rgba(0,0,0,.25)] backdrop-blur-[2px] sm:h-12 sm:w-12" animate={reduceMotion ? undefined : { rotate: [fallback.rotate - 2, fallback.rotate + 2, fallback.rotate - 2] }} transition={reduceMotion ? undefined : { duration: 3.8 + (index % 3) * .6, repeat: Infinity, ease: 'easeInOut' }}><span className="absolute inset-0 rounded-full bg-white/30 opacity-0 blur-md transition-opacity group-hover:opacity-100" /><OrnamentIcon type={wish.ornament} size={29} /></motion.span>
           </motion.button>;

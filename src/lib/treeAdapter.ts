@@ -1,11 +1,15 @@
 import { createClient, type RealtimeChannel, type SupabaseClient } from '@supabase/supabase-js';
-import type { OrnamentType, TreeAdapter, TreeData, Wish, WishEventHandler } from '@/types/tree';
+import type { OrnamentType, TreeAdapter, TreeData, Wish, WishEventHandler, WishMetadata, WishSubmission } from '@/types/tree';
 import { ornamentTypes } from '@/types/tree';
 
 const MAX_MESSAGE_LENGTH = 500;
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL?.trim();
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY?.trim();
 const hasSupabaseConfig = Boolean(supabaseUrl && supabaseAnonKey);
+
+type MetadataRow = { id: string; ornament_type: OrnamentType; position_x: number; position_y: number; created_at: string };
+type WishRow = MetadataRow & { message: string };
+type SubmissionRow = MetadataRow & { access_token: string };
 
 const seedWishes: Wish[] = [
   { id: 'seed-1', message: 'Mong bạn tìm thấy một khoảnh khắc bình yên như được trở về nhà.', ornament: 'star', positionX: 0.5, positionY: 0.27, createdAt: '2024-12-01T10:00:00Z' },
@@ -36,65 +40,67 @@ const validateOrnament = (ornament: OrnamentType): void => {
   if (!ornamentTypes.includes(ornament)) throw new Error('Please choose a valid ornament.');
 };
 
-const normalizeWish = (row: {
-  id: string;
-  message: string;
-  ornament_type: OrnamentType;
-  position_x: number;
-  position_y: number;
-  created_at: string;
-}): Wish => ({
+const normalizeMetadata = (row: MetadataRow): WishMetadata => ({
   id: row.id,
-  message: row.message,
   ornament: row.ornament_type,
   positionX: Number(row.position_x),
   positionY: Number(row.position_y),
   createdAt: row.created_at,
 });
 
-const randomPosition = (): [number, number] => [
-  Math.min(0.82, Math.max(0.18, 0.2 + Math.random() * 0.6)),
-  Math.min(0.78, Math.max(0.24, 0.24 + Math.random() * 0.54)),
-];
+const normalizeWish = (row: WishRow): Wish => ({ ...normalizeMetadata(row), message: row.message });
 
-const makeId = (): string => {
-  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID();
-  return `wish-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+const makeToken = (): string => {
+  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return `${crypto.randomUUID()}${crypto.randomUUID()}`;
+  return `${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
 };
 
 const createLocalAdapter = (): TreeAdapter => {
   let localWishes = [...seedWishes];
+  const localTokens = new Map<string, string>();
   const listeners = new Set<WishEventHandler>();
-  const broadcast = typeof window !== 'undefined' && 'BroadcastChannel' in window ? new BroadcastChannel('a-tree-for-me:wishes') : null;
-
-  const emit = (wish: Wish, shouldBroadcast: boolean): void => {
+  const broadcast = typeof window !== 'undefined' && 'BroadcastChannel' in window ? new BroadcastChannel('a-tree-for-me:wish-metadata') : null;
+  const metadataOf = (wish: Wish): WishMetadata => {
+    const { message: _message, ...metadata } = wish;
+    return metadata;
+  };
+  const emit = (wish: WishMetadata, shouldBroadcast: boolean): void => {
     listeners.forEach((listener) => listener(wish));
     if (shouldBroadcast) broadcast?.postMessage(wish);
   };
 
-  broadcast?.addEventListener('message', (event: MessageEvent<Wish>) => {
-    const wish = event.data;
-    if (wish && typeof wish.id === 'string' && typeof wish.message === 'string') {
-      if (localWishes.some((existing) => existing.id === wish.id)) return;
-      localWishes = [...localWishes, wish];
-      emit(wish, false);
+  broadcast?.addEventListener('message', (event: MessageEvent<WishMetadata>) => {
+    const metadata = event.data;
+    if (metadata && typeof metadata.id === 'string' && typeof metadata.ornament === 'string') {
+      if (localWishes.some((existing) => existing.id === metadata.id)) return;
+      localWishes = [...localWishes, { ...metadata, message: '[private]' }];
+      emit(metadata, false);
     }
   });
 
   return {
-    async getTree(): Promise<TreeData> {
+    async getMetadata(): Promise<TreeData> {
       await wait(220);
-      return { wishes: [...localWishes] };
+      return { wishes: localWishes.map(metadataOf) };
     },
-    async addWish(message: string, ornament: OrnamentType): Promise<Wish> {
+    async getOwnWish(wishId: string, accessToken: string): Promise<Wish | null> {
+      const wish = localWishes.find((candidate) => candidate.id === wishId);
+      return wish && localTokens.get(wishId) === accessToken ? wish : null;
+    },
+    async getOwnerWishes(): Promise<Wish[]> {
+      return [];
+    },
+    async addWish(message: string, ornament: OrnamentType): Promise<WishSubmission> {
       await wait(320);
       const trimmedMessage = validateMessage(message);
       validateOrnament(ornament);
-      const [positionX, positionY] = fallbackPositions[localWishes.length % fallbackPositions.length] ?? randomPosition();
-      const wish: Wish = { id: makeId(), message: trimmedMessage, ornament, positionX, positionY, createdAt: new Date().toISOString() };
-      localWishes = [...localWishes, wish];
-      emit(wish, true);
-      return wish;
+      const [positionX, positionY] = fallbackPositions[localWishes.length % fallbackPositions.length] ?? [0.5, 0.5];
+      const metadata: WishMetadata = { id: `wish-${Date.now()}-${Math.random().toString(36).slice(2)}`, ornament, positionX, positionY, createdAt: new Date().toISOString() };
+      const accessToken = makeToken();
+      localTokens.set(metadata.id, accessToken);
+      localWishes = [...localWishes, { ...metadata, message: trimmedMessage }];
+      emit(metadata, true);
+      return { ...metadata, accessToken };
     },
     subscribe(onWish: WishEventHandler): () => void {
       listeners.add(onWish);
@@ -106,13 +112,12 @@ const createLocalAdapter = (): TreeAdapter => {
 const createSupabaseAdapter = (client: SupabaseClient): TreeAdapter => {
   const listeners = new Set<WishEventHandler>();
   let channel: RealtimeChannel | null = null;
-  const columns = 'id,message,ornament_type,position_x,position_y,created_at';
-  const emit = (wish: Wish): void => listeners.forEach((listener) => listener(wish));
+  const emit = (wish: WishMetadata): void => listeners.forEach((listener) => listener(wish));
 
   const ensureChannel = (): void => {
     if (channel || listeners.size === 0) return;
-    channel = client.channel('public:wishes').on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'wishes' }, (payload) => {
-      emit(normalizeWish(payload.new as Parameters<typeof normalizeWish>[0]));
+    channel = client.channel('public:wish-metadata').on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'wish_metadata' }, (payload) => {
+      emit(normalizeMetadata(payload.new as MetadataRow));
     }).subscribe();
   };
 
@@ -122,19 +127,33 @@ const createSupabaseAdapter = (client: SupabaseClient): TreeAdapter => {
     channel = null;
   };
 
+  const first = <T,>(data: T[] | null): T | null => data?.[0] ?? null;
+
   return {
-    async getTree(): Promise<TreeData> {
-      const { data, error } = await client.from('wishes').select(columns).order('created_at', { ascending: true });
+    async getMetadata(): Promise<TreeData> {
+      const { data, error } = await client.rpc('list_wish_metadata');
       if (error) throw error;
-      return { wishes: (data ?? []).map((row) => normalizeWish(row as Parameters<typeof normalizeWish>[0])) };
+      return { wishes: (data as MetadataRow[] | null ?? []).map(normalizeMetadata) };
     },
-    async addWish(message: string, ornament: OrnamentType): Promise<Wish> {
+    async getOwnWish(wishId: string, accessToken: string): Promise<Wish | null> {
+      const { data, error } = await client.rpc('get_own_wish', { p_wish_id: wishId, p_access_token: accessToken });
+      if (error) throw error;
+      const row = first(data as WishRow[] | null);
+      return row ? normalizeWish(row) : null;
+    },
+    async getOwnerWishes(ownerToken: string): Promise<Wish[]> {
+      const { data, error } = await client.rpc('get_owner_wishes', { p_owner_token: ownerToken });
+      if (error) throw error;
+      return (data as WishRow[] | null ?? []).map(normalizeWish);
+    },
+    async addWish(message: string, ornament: OrnamentType): Promise<WishSubmission> {
       const trimmedMessage = validateMessage(message);
       validateOrnament(ornament);
-      const [positionX, positionY] = randomPosition();
-      const { data, error } = await client.from('wishes').insert({ message: trimmedMessage, ornament_type: ornament, position_x: positionX, position_y: positionY }).select(columns).single();
+      const { data, error } = await client.rpc('insert_wish', { p_message: trimmedMessage, p_ornament_type: ornament });
       if (error) throw error;
-      return normalizeWish(data as Parameters<typeof normalizeWish>[0]);
+      const row = first(data as SubmissionRow[] | null);
+      if (!row) throw new Error('The tree did not return the new wish.');
+      return { ...normalizeMetadata(row), accessToken: row.access_token };
     },
     subscribe(onWish: WishEventHandler): () => void {
       listeners.add(onWish);
