@@ -47,7 +47,7 @@ from public.wishes as w
 on conflict (id) do nothing;
 
 insert into public.wish_access_tokens (wish_id, access_token_hash, expires_at)
-select w.id, digest(convert_to(encode(gen_random_bytes(32), 'hex'), 'utf8'), 'sha256'), now() + interval '90 days'
+select w.id, extensions.digest(convert_to(encode(extensions.gen_random_bytes(32), 'hex'), 'utf8'), 'sha256'), now() + interval '90 days'
 from public.wishes as w
 on conflict (wish_id) do nothing;
 
@@ -116,7 +116,7 @@ declare
   v_created_at timestamptz;
   v_position_x double precision := least(0.82, greatest(0.18, 0.2 + random() * 0.6));
   v_position_y double precision := least(0.78, greatest(0.24, 0.24 + random() * 0.54));
-  v_access_token text := translate(encode(gen_random_bytes(32), 'base64'), E'+/=', '-_');
+  v_access_token text := translate(encode(extensions.gen_random_bytes(32), 'base64'), E'+/=', '-_');
 begin
   if v_message is null or char_length(v_message) = 0 or char_length(v_message) > 500 then
     raise exception using errcode = '22023', message = 'Wish message must contain 1 to 500 characters';
@@ -130,7 +130,7 @@ begin
   returning wishes.id, wishes.created_at into v_id, v_created_at;
 
   insert into public.wish_access_tokens (wish_id, access_token_hash)
-  values (v_id, digest(convert_to(v_access_token, 'utf8'), 'sha256'));
+  values (v_id, extensions.digest(convert_to(v_access_token, 'utf8'), 'sha256'));
 
   insert into public.wish_metadata (id, ornament_type, position_x, position_y, created_at)
   values (v_id, p_ornament_type, v_position_x, v_position_y, v_created_at);
@@ -162,7 +162,7 @@ as $$
     and p_access_token is not null
     and char_length(p_access_token) between 20 and 200
     and a.expires_at > now()
-    and a.access_token_hash = digest(convert_to(btrim(p_access_token), 'utf8'), 'sha256')
+    and a.access_token_hash = extensions.digest(convert_to(btrim(p_access_token), 'utf8'), 'sha256')
 $$;
 
 create or replace function public.get_owner_wishes(
@@ -186,7 +186,7 @@ as $$
   where p_owner_token is not null
     and char_length(p_owner_token) between 20 and 200
     and o.expires_at > now()
-    and o.owner_token_hash = digest(convert_to(btrim(p_owner_token), 'utf8'), 'sha256')
+    and o.owner_token_hash = extensions.digest(convert_to(btrim(p_owner_token), 'utf8'), 'sha256')
   order by w.created_at asc, w.id asc
 $$;
 
